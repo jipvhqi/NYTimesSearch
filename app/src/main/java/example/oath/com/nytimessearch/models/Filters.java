@@ -1,41 +1,41 @@
 package example.oath.com.nytimessearch.models;
 
-import java.util.ArrayList;
-import java.util.Calendar;
+import androidx.annotation.Nullable;
 
-public class Filters {
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Set;
+import java.util.stream.Collectors;
 
-    Calendar beginDate;
-    String sortOrder;
-    ArrayList<String> newsDesk;
+/**
+ * Advanced search options.
+ *
+ * @param beginDate only articles published on or after this date, or null for any date
+ * @param newsDesks news desks to restrict results to; empty for all desks
+ */
+public record Filters(@Nullable LocalDate beginDate, SortOrder sortOrder, Set<String> newsDesks) {
 
-    public Filters() {
-        beginDate = null;
-        sortOrder = null;
-        newsDesk = new ArrayList<>();
+    public static final Filters NONE = new Filters(null, SortOrder.RELEVANCE, Set.of());
+
+    public Filters {
+        newsDesks = Set.copyOf(newsDesks);
     }
 
-    public void setBeginDate(Calendar beginDate) {
-        this.beginDate = beginDate;
+    /** Value of the API's {@code begin_date} parameter (yyyyMMdd), or null. */
+    @Nullable
+    public String beginDateParam() {
+        return beginDate == null ? null : beginDate.format(DateTimeFormatter.BASIC_ISO_DATE);
     }
 
-    public void setSortOrder(String sortOrder) {
-        this.sortOrder = sortOrder;
-    }
-
-    public void addNewsDesk(String newsDesk) {
-        this.newsDesk.add(newsDesk);
-    }
-
-    public Calendar getBeginDate() {
-        return beginDate;
-    }
-
-    public String getSortOrder() {
-        return sortOrder;
-    }
-
-    public ArrayList<String> getNewsDesk() {
-        return newsDesk;
+    /** Value of the API's {@code fq} parameter, e.g. {@code news_desk:("Arts" "Sports")}, or null. */
+    @Nullable
+    public String filterQuery() {
+        if (newsDesks.isEmpty()) {
+            return null;
+        }
+        return newsDesks.stream()
+                .sorted()
+                .map(desk -> '"' + desk + '"')
+                .collect(Collectors.joining(" ", "news_desk:(", ")"));
     }
 }

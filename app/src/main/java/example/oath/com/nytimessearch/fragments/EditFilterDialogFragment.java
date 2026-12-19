@@ -1,144 +1,150 @@
 package example.oath.com.nytimessearch.fragments;
 
-import android.icu.text.SimpleDateFormat;
-import android.support.v4.app.DialogFragment;
+import android.app.Dialog;
 import android.os.Bundle;
-import android.support.v4.app.FragmentManager;
-import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.Spinner;
-import android.widget.SpinnerAdapter;
-import android.widget.TextView;
 
-import java.util.Calendar;
-import java.util.Iterator;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.DialogFragment;
+import androidx.lifecycle.ViewModelProvider;
 
-import example.oath.com.nytimessearch.activities.MainActivity;
-import example.oath.com.nytimessearch.fragments.DatePickerFragment.DatePickerDialogListener;
+import com.google.android.material.datepicker.CalendarConstraints;
+import com.google.android.material.datepicker.DateValidatorPointBackward;
+import com.google.android.material.datepicker.MaterialDatePicker;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.HashSet;
+import java.util.Set;
+
 import example.oath.com.nytimessearch.R;
+import example.oath.com.nytimessearch.databinding.DialogFiltersBinding;
 import example.oath.com.nytimessearch.models.Filters;
+import example.oath.com.nytimessearch.models.SortOrder;
+import example.oath.com.nytimessearch.viewmodels.SearchViewModel;
 
-public class EditFilterDialogFragment extends DialogFragment implements DatePickerDialogListener {
+/** Modal overlay for editing the search {@link Filters}. */
+public class EditFilterDialogFragment extends DialogFragment {
 
-    TextView tvDate;
-    Button btnSave;
-    Spinner spinnerSortOrder;
+    private static final String TAG_DATE_PICKER = "fragment_datepicker";
+    private static final String STATE_BEGIN_DATE = "begin_date";
 
-    public EditFilterDialogFragment() {        // Empty constructor is required for DialogFragment
-        // Make sure not to add arguments to the constructor
-        // Use `newInstance` instead as shown below
-    }
+    private DialogFiltersBinding binding;
+    private SearchViewModel viewModel;
+    @Nullable
+    private LocalDate beginDate;
 
-    public static EditFilterDialogFragment newInstance(String title) {
-        EditFilterDialogFragment frag = new EditFilterDialogFragment();
-        Bundle args = new Bundle();
-        args.putString("title", title);
-        frag.setArguments(args);
-        return frag;
+    @NonNull
+    @Override
+    public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
+        viewModel = new ViewModelProvider(requireActivity()).get(SearchViewModel.class);
+        binding = DialogFiltersBinding.inflate(getLayoutInflater());
+        Filters filters = viewModel.getFilters();
+
+        if (savedInstanceState == null) {
+            beginDate = filters.beginDate();
+        } else if (savedInstanceState.containsKey(STATE_BEGIN_DATE)) {
+            beginDate = LocalDate.ofEpochDay(savedInstanceState.getLong(STATE_BEGIN_DATE));
+        }
+        showBeginDate();
+        binding.btnBeginDate.setOnClickListener(v -> showDatePicker());
+        binding.btnClearDate.setOnClickListener(v -> {
+            beginDate = null;
+            showBeginDate();
+        });
+
+        // Checked states changed by the user are restored by the dialog after rotation.
+        binding.toggleSortOrder.check(switch (filters.sortOrder()) {
+            case RELEVANCE -> R.id.btnSortRelevance;
+            case NEWEST -> R.id.btnSortNewest;
+            case OLDEST -> R.id.btnSortOldest;
+        });
+        binding.checkboxArts.setChecked(filters.newsDesks().contains(getString(R.string.news_desk_arts)));
+        binding.checkboxFashion.setChecked(filters.newsDesks().contains(getString(R.string.news_desk_fashion)));
+        binding.checkboxSports.setChecked(filters.newsDesks().contains(getString(R.string.news_desk_sports)));
+
+        return new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.filters_title)
+                .setView(binding.getRoot())
+                .setPositiveButton(R.string.save, (dialog, which) -> saveFilters())
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
     }
 
     @Override
-    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
-        int width = (int)(getResources().getDisplayMetrics().widthPixels * 0.8);
-        int height = getResources().getDisplayMetrics().heightPixels;
-        getDialog().getWindow().setLayout(width, height);
-        View view = inflater.inflate(R.layout.filter_setting, container);
-        tvDate = (TextView) view.findViewById(R.id.tvBeginDate);
-        btnSave = (Button) view.findViewById(R.id.btn_save);
-        spinnerSortOrder = (Spinner) view.findViewById(R.id.spinnerSortOrder);
-        CheckBox checkArts = (CheckBox) view.findViewById(R.id.checkbox_arts);
-        CheckBox checkFashion = (CheckBox) view.findViewById(R.id.checkbox_fashion);
-        CheckBox checkSports = (CheckBox) view.findViewById(R.id.checkbox_sports);
-
-        Filters filters = ((MainActivity)getActivity()).getFilters();
-        if (filters.getBeginDate() == null) {
-            filters.setBeginDate(Calendar.getInstance());
+    public void onStart() {
+        super.onStart();
+        // A date picker that was open across a configuration change has lost its listener.
+        if (getChildFragmentManager().findFragmentByTag(TAG_DATE_PICKER)
+                instanceof MaterialDatePicker<?> picker) {
+            listenTo(picker);
         }
-        tvDate.setText(new SimpleDateFormat("MM/dd/yyyy").format(filters.getBeginDate().getTime()));
-        tvDate.setOnClickListener(v -> showDatePickerDialog());
-
-        if (filters.getSortOrder() != null && !filters.getSortOrder().isEmpty()) {
-            setSpinnerToValue(spinnerSortOrder, filters.getSortOrder());
-        }
-
-        if (filters.getNewsDesk() != null & filters.getNewsDesk().size() > 0) {
-            Iterator it = filters.getNewsDesk().iterator();
-            while (it.hasNext()) {
-                String currentNewsDesk = it.next().toString();
-                if (currentNewsDesk.equals(getString(R.string.news_desk_arts))) {
-                    checkArts.setChecked(true);
-                } else if (currentNewsDesk.equals(getString(R.string.news_desk_fashion))) {
-                    checkFashion.setChecked(true);
-                } else if (currentNewsDesk.equals(getString(R.string.news_desk_sports))) {
-                    checkSports.setChecked(true);
-                }
-            }
-        }
-
-        btnSave.setOnClickListener(v -> saveFilters());
-
-        return view;
     }
 
-    public void setSpinnerToValue(Spinner spinner, String value) {
-        int index = 0;
-        SpinnerAdapter adapter = spinner.getAdapter();
-        for (int i = 0; i < adapter.getCount(); i++) {
-            if (adapter.getItem(i).equals(value)) {
-                index = i;
-                break; // terminate loop
-            }
-        }
-        spinner.setSelection(index);
-    }
-
-    // call this method to launch a date picker dialog
-    public void showDatePickerDialog() {
-        FragmentManager fm = getFragmentManager();
-        DatePickerFragment datePickerFragment = DatePickerFragment.newInstance("Pick start date");
-        // SETS the target fragment for use later when sending results
-        datePickerFragment.setTargetFragment(EditFilterDialogFragment.this, 300);
-        datePickerFragment.show(fm, "fragment_datepicker");
-    }
-
-    public void saveFilters() {
-        Filters filters = new Filters();
-        TextView tvBeginDate = (TextView) getDialog().findViewById(R.id.tvBeginDate);
-        CheckBox checkArts = (CheckBox) getDialog().findViewById(R.id.checkbox_arts);
-        CheckBox checkFashion = (CheckBox) getDialog().findViewById(R.id.checkbox_fashion);
-        CheckBox checkSports = (CheckBox) getDialog().findViewById(R.id.checkbox_sports);
-
-        Calendar calendar = Calendar.getInstance();
-        String beginDate = tvBeginDate.getText().toString().trim();
-        int year = Integer.parseInt(beginDate.substring(6));
-        int month = Integer.parseInt(beginDate.substring(0, 2)) - 1;
-        int date = Integer.parseInt(beginDate.substring(3, 5));
-        calendar.set(year, month, date);
-        filters.setBeginDate(calendar);
-
-        filters.setSortOrder(spinnerSortOrder.getSelectedItem().toString());
-
-        if (checkArts.isChecked()) {
-            filters.addNewsDesk(checkArts.getText().toString());
-        }
-        if (checkFashion.isChecked()) {
-            filters.addNewsDesk(checkFashion.getText().toString());
-        }
-        if (checkSports.isChecked()) {
-            filters.addNewsDesk(checkSports.getText().toString());
-        }
-
-        ((MainActivity)getActivity()).setFilters(filters);
-        dismiss();
-    }
-
-    // This is called when the dialog is completed and the results have been passed
     @Override
-    public void onFinishPickDateDialog(String date) {
-        tvDate = (TextView) getDialog().findViewById(R.id.tvBeginDate);
-        tvDate.setText(date);
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (beginDate != null) {
+            outState.putLong(STATE_BEGIN_DATE, beginDate.toEpochDay());
+        }
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        binding = null;
+    }
+
+    private void showBeginDate() {
+        binding.btnBeginDate.setText(beginDate == null
+                ? getString(R.string.any_date)
+                : beginDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)));
+        binding.btnClearDate.setVisibility(beginDate == null ? View.GONE : View.VISIBLE);
+    }
+
+    private void showDatePicker() {
+        // MaterialDatePicker works in UTC milliseconds at the start of the selected day.
+        LocalDate initial = beginDate != null ? beginDate : LocalDate.now();
+        MaterialDatePicker<Long> picker = MaterialDatePicker.Builder.datePicker()
+                .setTitleText(R.string.pick_begin_date)
+                .setSelection(initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+                .setCalendarConstraints(new CalendarConstraints.Builder()
+                        .setValidator(DateValidatorPointBackward.now())
+                        .build())
+                .build();
+        listenTo(picker);
+        picker.show(getChildFragmentManager(), TAG_DATE_PICKER);
+    }
+
+    private void listenTo(MaterialDatePicker<?> picker) {
+        picker.addOnPositiveButtonClickListener(selection -> {
+            beginDate = Instant.ofEpochMilli((Long) selection).atZone(ZoneOffset.UTC).toLocalDate();
+            showBeginDate();
+        });
+    }
+
+    private void saveFilters() {
+        int checkedSort = binding.toggleSortOrder.getCheckedButtonId();
+        SortOrder sortOrder = checkedSort == R.id.btnSortNewest ? SortOrder.NEWEST
+                : checkedSort == R.id.btnSortOldest ? SortOrder.OLDEST
+                : SortOrder.RELEVANCE;
+
+        Set<String> newsDesks = new HashSet<>();
+        if (binding.checkboxArts.isChecked()) {
+            newsDesks.add(getString(R.string.news_desk_arts));
+        }
+        if (binding.checkboxFashion.isChecked()) {
+            newsDesks.add(getString(R.string.news_desk_fashion));
+        }
+        if (binding.checkboxSports.isChecked()) {
+            newsDesks.add(getString(R.string.news_desk_sports));
+        }
+
+        viewModel.setFilters(new Filters(beginDate, sortOrder, newsDesks));
     }
 }
