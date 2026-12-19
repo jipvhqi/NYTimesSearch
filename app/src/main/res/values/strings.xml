@@ -1,11 +1,35 @@
 <resources>
     <string name="app_name">The New York Times</string>
-    <string name="action_search">Search</string>
-    <string name="hint">Enter search query</string>
     <string name="search">Search</string>
+    <string name="hint">Enter search query</string>
     <string name="filter">Filter</string>
-    <string name="news_desk_arts">Arts</string>
-    <string name="news_desk_fashion">Fashion &amp; Style</string>
-    <string name="news_desk_sports">Sports</string>
+    <string name="retry">Retry</string>
+    <string name="save">Save</string>
+    <string name="clear">Clear</string>
+
+    <string name="filters_title">Set filters</string>
+    <string name="begin_date">Begin date</string>
+    <string name="any_date">Any date</string>
+    <string name="pick_begin_date">Pick begin date</string>
+    <string name="sort_order">Sort order</string>
+    <string name="sort_relevance">Relevance</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_oldest">Oldest</string>
+    <string name="news_desk_values">News desk values</string>
+    <!-- These three are also the values sent to the API, so they are not translatable. -->
+    <string name="news_desk_arts" translatable="false">Arts</string>
+    <string name="news_desk_fashion" translatable="false">Fashion &amp; Style</string>
+    <string name="news_desk_sports" translatable="false">Sports</string>
+
     <string name="email">Email</string>
+    <string name="email_subject">Share a New York Times Article</string>
+    <string name="article_image">Article image</string>
+
+    <string name="no_results">No articles found</string>
+    <string name="no_browser">No app can open this article</string>
+    <string name="error_offline">No internet connection</string>
+    <string name="error_missing_api_key">No NYT API key is configured. Add NYT_API_KEY=&lt;your key&gt; to local.properties and rebuild.</string>
+    <string name="error_invalid_api_key">The New York Times rejected the API key. Check NYT_API_KEY in local.properties and rebuild.</string>
+    <string name="error_rate_limited">Too many requests. Wait a minute and try again.</string>
+    <string name="error_failed">Couldn\'t load articles</string>
 </resources>

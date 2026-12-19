@@ -1,95 +1,70 @@
 package example.oath.com.nytimessearch.models;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
+import androidx.annotation.Nullable;
+
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 
-import org.parceler.Parcel;
+import java.util.Objects;
 
-import java.util.List;
+/** One search result. Populated reflectively by Gson. */
+public final class Article {
 
-@Parcel
-public class Article {
-
-    @Parcel
-    public static class Headline {
-        @SerializedName("content_kicker")
-        String contentKicker;
-        String kicker;
-        String main;
-        String name;
-        @SerializedName("print_headline")
-        String printHeadline;
-        String seo;
-        String sub;
-
-        // empty constructor needed by the Parceler library
-        public Headline() {
-        }
+    private static final class Headline {
+        private String main;
     }
 
-    @Parcel
-    public static class Multimedia {
-        String caption;
-        String credit;
-        @SerializedName("crop_name")
-        String cropName;
-        Integer height;
-        Integer width;
-        Integer rank;
-        String subtype;
-        String type;
-        String url;
-
-        // empty constructor needed by the Parceler library
-        public Multimedia() {
-        }
-    }
-
-    // fields must be package private
     @SerializedName("web_url")
-    String webURL;
-    Headline headline;
-    List<Multimedia> multimedia;
-    String snippet;
+    private String webUrl;
+    private Headline headline;
+    @SerializedName("multimedia")
+    @JsonAdapter(ThumbnailDeserializer.class)
+    private String thumbnailUrl;
+    private String snippet;
     @SerializedName("news_desk")
-    String newsDesk;
+    private String newsDesk;
 
-    // empty constructor needed by the Parceler library
-    public Article() {
+    public String getWebUrl() {
+        return webUrl;
     }
 
-    public String getWebURL() {
-        return webURL;
-    }
-
+    @Nullable
     public String getHeadline() {
-        return headline.main;
+        return headline == null ? null : headline.main;
     }
 
-    public List<Multimedia> getMultimedia() {
-        return multimedia;
-    }
-
+    @Nullable
     public String getSnippet() {
         return snippet;
     }
 
+    /** The news desk, or null when the article has none (the API reports that as "None" or ""). */
+    @Nullable
     public String getNewsDesk() {
+        if (newsDesk == null || newsDesk.isBlank() || newsDesk.equalsIgnoreCase("none")) {
+            return null;
+        }
         return newsDesk;
     }
 
-    public String getThumbNail() {
-        if (multimedia.size() > 0) {
-            return "http://www.nytimes.com/".concat(multimedia.get(0).url);
-        } else {
-            return "";
-        }
+    /** Absolute image URL, or null when the article has no image. */
+    @Nullable
+    public String getThumbnailUrl() {
+        return thumbnailUrl;
     }
 
-    public static Article parseJSON(String response) {
-        Gson gson = new GsonBuilder().create();
-        Article articleResponse = gson.fromJson(response, Article.class);
-        return articleResponse;
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof Article other
+                && Objects.equals(webUrl, other.webUrl)
+                && Objects.equals(getHeadline(), other.getHeadline())
+                && Objects.equals(thumbnailUrl, other.thumbnailUrl)
+                && Objects.equals(snippet, other.snippet)
+                && Objects.equals(newsDesk, other.newsDesk);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(webUrl, getHeadline(), thumbnailUrl, snippet, newsDesk);
     }
 }

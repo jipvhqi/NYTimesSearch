@@ -1,13 +1,38 @@
+# Gradle
+.gradle/
+build/
+
+# Machine-specific configuration: SDK location and the NYT API key
+local.properties
+
+# Android Studio / IntelliJ: keep only the shared code style
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+.idea/*
+!.idea/codeStyles/
+captures/
+.navigation/
+
+# Native build output
+.cxx/
+.externalNativeBuild/
+
+# Build artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Signing keys and secrets
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+
+# Logs and profiling
+*.log
+*.hprof
+
+# OS files
 .DS_Store
-/build
-/captures
-.externalNativeBuild
+Thumbs.db

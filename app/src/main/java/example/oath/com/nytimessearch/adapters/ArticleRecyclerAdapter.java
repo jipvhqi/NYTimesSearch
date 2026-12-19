@@ -1,206 +1,104 @@
 package example.oath.com.nytimessearch.adapters;
 
-import android.app.PendingIntent;
-import android.content.Context;
-import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.net.Uri;
-import android.support.customtabs.CustomTabsIntent;
-import android.support.v7.widget.RecyclerView;
-import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
-import android.widget.TextView;
 
-import com.bumptech.glide.request.target.Target;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListAdapter;
+import androidx.recyclerview.widget.RecyclerView;
 
-import java.util.List;
+import com.bumptech.glide.Glide;
+
+import java.util.Objects;
+import java.util.function.Consumer;
 
 import example.oath.com.nytimessearch.R;
+import example.oath.com.nytimessearch.databinding.ItemArticleResultNoThumbnailBinding;
+import example.oath.com.nytimessearch.databinding.ItemArticleResultWThumbnailBinding;
+import example.oath.com.nytimessearch.databinding.ItemArticleTextBinding;
 import example.oath.com.nytimessearch.models.Article;
-import example.oath.com.nytimessearch.modules.GlideApp;
 
-public class ArticleRecyclerAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+public class ArticleRecyclerAdapter extends ListAdapter<Article, ArticleRecyclerAdapter.ViewHolder> {
 
-    // member variables
-    private Context mContext;
-    private List<Article> mArticles;
-    private final int NOTHUMBNAIL = 0, THUMBNAIL = 1;
+    private static final int NO_THUMBNAIL = 0;
+    private static final int THUMBNAIL = 1;
 
-    public class ViewHolderWithThumbnail extends RecyclerView.ViewHolder {
-        // the holder should contain a member variable
-        // for any view that will be set as you render a row
-        public ImageView thumbnailImageView;
-        public TextView titleTextView;
-        public TextView newsDeskTextView;
-        public TextView snippetTextView;
+    private static final DiffUtil.ItemCallback<Article> DIFF = new DiffUtil.ItemCallback<>() {
+        @Override
+        public boolean areItemsTheSame(@NonNull Article oldItem, @NonNull Article newItem) {
+            return Objects.equals(oldItem.getWebUrl(), newItem.getWebUrl());
+        }
 
-        // create a constructor that accepts the entire item row
-        // and does the view lookups to find each subview
-        public ViewHolderWithThumbnail(View itemView) {
-            // Stores the itemView in a public final member variable that can be used
-            // to access the context from any ViewHolder instance.
+        @Override
+        public boolean areContentsTheSame(@NonNull Article oldItem, @NonNull Article newItem) {
+            return oldItem.equals(newItem);
+        }
+    };
+
+    private final Consumer<Article> onArticleClick;
+
+    public ArticleRecyclerAdapter(Consumer<Article> onArticleClick) {
+        super(DIFF);
+        this.onArticleClick = onArticleClick;
+    }
+
+    public static class ViewHolder extends RecyclerView.ViewHolder {
+        private final ItemArticleTextBinding text;
+        @Nullable
+        private final ImageView image;
+
+        ViewHolder(View itemView, @Nullable ImageView image) {
             super(itemView);
+            this.text = ItemArticleTextBinding.bind(itemView);
+            this.image = image;
+        }
 
-            thumbnailImageView = itemView.findViewById(R.id.ivImage);
-            titleTextView = itemView.findViewById(R.id.tvTitle);
-            newsDeskTextView = itemView.findViewById(R.id.tvNewsDesk);
-            snippetTextView = itemView.findViewById(R.id.tvSnippet);
+        void bind(Article article) {
+            text.tvTitle.setText(article.getHeadline());
+            text.tvSnippet.setText(article.getSnippet());
+            text.tvNewsDesk.setText(article.getNewsDesk());
+            text.tvNewsDesk.setVisibility(article.getNewsDesk() == null ? View.GONE : View.VISIBLE);
+            if (image != null) {
+                Glide.with(image)
+                        .load(article.getThumbnailUrl())
+                        .placeholder(R.color.image_placeholder)
+                        .into(image);
+            }
         }
     }
 
-    public class ViewHolderNoThumbnail extends RecyclerView.ViewHolder {
-        // the holder should contain a member variable
-        // for any view that will be set as you render a row
-        public TextView titleTextView;
-        public TextView newsDeskTextView;
-        public TextView snippetTextView;
-
-        // create a constructor that accepts the entire item row
-        // and does the view lookups to find each subview
-        public ViewHolderNoThumbnail(View itemView) {
-            // Stores the itemView in a public final member variable that can be used
-            // to access the context from any ViewHolder instance.
-            super(itemView);
-
-            titleTextView = itemView.findViewById(R.id.tvTitle);
-            newsDeskTextView = itemView.findViewById(R.id.tvNewsDesk);
-            snippetTextView = itemView.findViewById(R.id.tvSnippet);
-        }
-    }
-
-    public ArticleRecyclerAdapter(Context context, List<Article> articles) {
-        mContext = context;
-        mArticles = articles;
-    }
-
-    // Usually involves inflating a layout from XML and returning the holder
+    @NonNull
     @Override
-    public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-        RecyclerView.ViewHolder viewHolder;
-        Context context = parent.getContext();
-        LayoutInflater inflater = LayoutInflater.from(context);
-
-        switch (viewType) {
-            case NOTHUMBNAIL:
-                View v1 = inflater.inflate(R.layout.item_article_result_no_thumbnail, parent, false);
-                viewHolder = new ViewHolderNoThumbnail(v1);
-                break;
-            case THUMBNAIL:
-            default:
-                View v2 = inflater.inflate(R.layout.item_article_result_w_thumbnail, parent, false);
-                viewHolder = new ViewHolderWithThumbnail(v2);
-                break;
+    public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        LayoutInflater inflater = LayoutInflater.from(parent.getContext());
+        ViewHolder holder;
+        if (viewType == THUMBNAIL) {
+            var binding = ItemArticleResultWThumbnailBinding.inflate(inflater, parent, false);
+            holder = new ViewHolder(binding.getRoot(), binding.ivImage);
+        } else {
+            var binding = ItemArticleResultNoThumbnailBinding.inflate(inflater, parent, false);
+            holder = new ViewHolder(binding.getRoot(), null);
         }
-
-        return viewHolder;
+        holder.itemView.setOnClickListener(v -> {
+            int position = holder.getBindingAdapterPosition();
+            if (position != RecyclerView.NO_POSITION) {
+                onArticleClick.accept(getItem(position));
+            }
+        });
+        return holder;
     }
 
-    // Involves populating data into the item through holder
     @Override
-    public void onBindViewHolder(RecyclerView.ViewHolder viewHolder, int position) {
-        // Get the data model based on position
-        Article article = mArticles.get(position);
-
-        switch (viewHolder.getItemViewType()) {
-            case NOTHUMBNAIL:
-                ViewHolderNoThumbnail vh1 = (ViewHolderNoThumbnail) viewHolder;
-                configureViewHolder(vh1, position);
-                break;
-            case THUMBNAIL:
-            default:
-                ViewHolderWithThumbnail vh2 = (ViewHolderWithThumbnail) viewHolder;
-                configureViewHolder(vh2, position);
-                break;
-        }
-
-        viewHolder.itemView.setOnClickListener( v -> {
-                    Intent intentShare = new Intent(Intent.ACTION_SEND);
-                    intentShare.setType("text/plain");
-                    intentShare.putExtra(Intent.EXTRA_TEXT, article.getWebURL());
-
-                    Intent intentEmail = new Intent(Intent.ACTION_SENDTO);
-                    intentEmail.setType("text/plain");
-                    intentEmail.putExtra(Intent.EXTRA_SUBJECT, "Share a New York Times Article");
-                    intentEmail.putExtra(Intent.EXTRA_TEXT, article.getWebURL());
-
-                    Bitmap icon = BitmapFactory.decodeResource(v.getResources(), R.drawable.ic_action_share);
-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                    // set toolbar color and/or setting custom actions before invoking build()
-                    PendingIntent pendingIntentShare = PendingIntent.getActivity(v.getContext(), 0, intentShare, PendingIntent.FLAG_UPDATE_CURRENT);
-                    PendingIntent pendingIntentEmail = PendingIntent.getActivity(v.getContext(), 0, intentEmail, PendingIntent.FLAG_ONE_SHOT);
-                    builder.setActionButton(icon, "Share Link", pendingIntentShare, true);
-                    builder.addMenuItem(v.getResources().getString(R.string.email), pendingIntentEmail);
-                    // Once ready, call CustomTabsIntent.Builder.build() to create a CustomTabsIntent
-                    CustomTabsIntent customTabsIntent = builder.build();
-                    // and launch the desired Url with CustomTabsIntent.launchUrl()
-                    customTabsIntent.launchUrl(v.getContext(), Uri.parse(article.getWebURL()));
-                }
-        );
+    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        holder.bind(getItem(position));
     }
 
-    private void configureViewHolder(ViewHolderNoThumbnail vh, int position) {
-        // Set item views based on your views and data model
-        TextView tvTitle = vh.titleTextView;
-        TextView tvNewsDesk = vh.newsDeskTextView;
-        TextView tvSnippet = vh.snippetTextView;
-        tvTitle.setText(mArticles.get(position).getHeadline());
-        if (mArticles.get(position).getNewsDesk() != null) {
-            String newsDesk = mArticles.get(position).getNewsDesk().toUpperCase();
-            if (!newsDesk.equals("NONE") && !newsDesk.isEmpty()) {
-                tvNewsDesk.setText(newsDesk);
-            }
-            else {
-                tvNewsDesk.setVisibility(View.GONE);
-            }
-        }
-        tvSnippet.setText(mArticles.get(position).getSnippet());
-    }
-
-    private void configureViewHolder(ViewHolderWithThumbnail vh, int position) {
-        // Set item views based on your views and data model
-        TextView tvTitle = vh.titleTextView;
-        TextView tvNewsDesk = vh.newsDeskTextView;
-        TextView tvSnippet = vh.snippetTextView;
-        tvTitle.setText(mArticles.get(position).getHeadline());
-        if (mArticles.get(position).getNewsDesk() != null) {
-            String newsDesk = mArticles.get(position).getNewsDesk().toUpperCase();
-            if (!newsDesk.equals("NONE") && !newsDesk.isEmpty()) {
-                tvNewsDesk.setText(newsDesk);
-            }
-            else {
-                tvNewsDesk.setVisibility(View.GONE);
-            }
-        }
-        tvSnippet.setText(mArticles.get(position).getSnippet());
-
-        ImageView imageView = vh.thumbnailImageView;
-        String thumbnail = mArticles.get(position).getThumbNail();
-
-        GlideApp.with(this.mContext)
-                .load(thumbnail)
-                .override(Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL)
-                .fitCenter()
-                .centerCrop()
-                .into(imageView);
-    }
-
-    // Returns the total count of items in the list
-    @Override
-    public int getItemCount() {
-        return mArticles.size();
-    }
-
-    //Returns the view type of the item at position for the purposes of view recycling.
     @Override
     public int getItemViewType(int position) {
-        if (mArticles.get(position).getThumbNail() == null || TextUtils.isEmpty(mArticles.get(position).getThumbNail())) {
-            return NOTHUMBNAIL;
-        } else {
-            return THUMBNAIL;
-        }
+        return getItem(position).getThumbnailUrl() == null ? NO_THUMBNAIL : THUMBNAIL;
     }
 }

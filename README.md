@@ -4,6 +4,8 @@
 
 Time spent: **40** hours spent in total
 
+> **Note:** The API key this project was built with has expired, and The New York Times no longer accepts registration for its APIs, so the app can't currently be run on a device. You can still watch the [Video Walkthrough](https://imgur.com/AzMKZG4) to see its features.
+
 ## User Stories
 
 The following **required** functionality is completed:
@@ -36,10 +38,25 @@ Here's a walkthrough of implemented user stories:
 
 [Link to GIF Walkthrough](https://i.imgur.com/AzMKZG4.gif)
 
+## Building
+
+Requirements: the Android SDK with platform 37. Gradle runs on JDK 25 (pinned in `gradle/gradle-daemon-jvm.properties`) and compiles the app with JDK 27; it downloads either JDK if it is not installed.
+
+The project still builds, but loading articles needs a valid New York Times API key with the Article Search API enabled (see the note at the top: new keys are no longer available). If you have one, add it to the untracked `local.properties` file:
+
+    NYT_API_KEY=<your key>
+
+It can also be supplied as the `NYT_API_KEY` environment variable or with `-PNYT_API_KEY=<your key>`. Then:
+
+    ./gradlew assembleDebug        # build
+    ./gradlew testDebugUnitTest    # unit tests
+    ./gradlew lintDebug            # lint
+
 ## Open-source libraries used
 
-- [Android Async HTTP](https://github.com/loopj/android-async-http) - Simple asynchronous HTTP requests with JSON parsing
-- [Picasso](http://square.github.io/picasso/) - Image loading and caching library for Android
+- [AndroidX](https://developer.android.com/jetpack/androidx) and [Material Components](https://github.com/material-components/material-components-android) - UI, ViewModel/LiveData, Chrome Custom Tabs
+- [Retrofit](https://square.github.io/retrofit/) with [Gson](https://github.com/google/gson) - access to the New York Times API
+- [Glide](https://github.com/bumptech/glide) - image loading and caching
 
 ## License
 

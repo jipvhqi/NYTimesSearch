@@ -1,209 +1,202 @@
 package example.oath.com.nytimessearch.activities;
 
+import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
-import android.support.annotation.NonNull;
-import android.support.v4.app.FragmentManager;
-import android.support.v7.app.AppCompatActivity;
-import android.support.v7.widget.RecyclerView;
-import android.support.v7.widget.StaggeredGridLayoutManager;
-import android.support.v7.widget.Toolbar;
-import android.support.v7.widget.SearchView;
-import android.util.Log;
 import android.view.Menu;
+import android.view.MenuInflater;
 import android.view.MenuItem;
+import android.view.View;
 
-import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
+import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
+import androidx.annotation.StringRes;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SearchView;
+import androidx.browser.customtabs.CustomTabsIntent;
+import androidx.core.graphics.Insets;
+import androidx.core.view.MenuProvider;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.ViewModelProvider;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
-import org.json.JSONException;
-import org.json.JSONObject;
-
-import java.io.IOException;
-import java.lang.reflect.Type;
-import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.Iterator;
-import java.util.Locale;
+import com.google.android.material.snackbar.Snackbar;
 
 import example.oath.com.nytimessearch.R;
 import example.oath.com.nytimessearch.adapters.ArticleRecyclerAdapter;
-import example.oath.com.nytimessearch.interfaces.NYTimesService;
-import example.oath.com.nytimessearch.models.Article;
+import example.oath.com.nytimessearch.databinding.ActivityMainBinding;
 import example.oath.com.nytimessearch.fragments.EditFilterDialogFragment;
-import example.oath.com.nytimessearch.models.Filters;
-import example.oath.com.nytimessearch.modules.EndlessRecyclerViewScrollListener;
-import example.oath.com.nytimessearch.utils.NetworkChecker;
-import okhttp3.OkHttpClient;
-import okhttp3.ResponseBody;
-import retrofit2.Callback;
-import retrofit2.Call;
-import retrofit2.Response;
-import retrofit2.Retrofit;
+import example.oath.com.nytimessearch.models.Article;
+import example.oath.com.nytimessearch.viewmodels.SearchViewModel;
+import example.oath.com.nytimessearch.viewmodels.SearchViewModel.Status;
+import example.oath.com.nytimessearch.viewmodels.SearchViewModel.UiState;
 
 public class MainActivity extends AppCompatActivity {
 
-    String query;
-    ArrayList<Article> articles;
-    ArticleRecyclerAdapter adapter;
-    RecyclerView rvResults;
-    EndlessRecyclerViewScrollListener scrollListener;
-    Filters filters;
-    StaggeredGridLayoutManager layoutManager;
+    private static final int SPAN_COUNT = 2;
+    /** Start loading the next page when this many items remain below the last visible one. */
+    private static final int LOAD_MORE_THRESHOLD = 2 * SPAN_COUNT;
+
+    private ActivityMainBinding binding;
+    private SearchViewModel viewModel;
+    private ArticleRecyclerAdapter adapter;
+    private Snackbar errorSnackbar;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-        setSupportActionBar((Toolbar) findViewById(R.id.toolbar));
+        binding = ActivityMainBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+        setSupportActionBar(binding.toolbar);
 
-        setupViews();
+        viewModel = new ViewModelProvider(this).get(SearchViewModel.class);
+
+        setupResults();
+        setupMenu();
+        binding.btnRetry.setOnClickListener(v -> viewModel.loadNextPage());
+        viewModel.getUiState().observe(this, this::render);
     }
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.menu_activity_main, menu);
+    private void setupResults() {
+        StaggeredGridLayoutManager layoutManager =
+                new StaggeredGridLayoutManager(SPAN_COUNT, StaggeredGridLayoutManager.VERTICAL);
+        adapter = new ArticleRecyclerAdapter(this::openArticle);
+        binding.rvResults.setLayoutManager(layoutManager);
+        binding.rvResults.setAdapter(adapter);
 
-        MenuItem searchItem = menu.findItem(R.id.action_search);
-        final SearchView searchView = (SearchView) searchItem.getActionView();
+        // Keep the last row clear of the navigation bar while letting the list draw behind it.
+        int basePadding = binding.rvResults.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rvResults, (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(),
+                    basePadding + bars.bottom);
+            return insets;
+        });
 
-        // Configure the search info and add any event listeners...
-        searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+        binding.rvResults.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
-            public boolean onQueryTextSubmit(String s) {
-                onArticleSearch(searchView);
-                return true;
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                int lastVisible = 0;
+                for (int position : layoutManager.findLastVisibleItemPositions(null)) {
+                    lastVisible = Math.max(lastVisible, position);
+                }
+                boolean nearEnd = lastVisible + LOAD_MORE_THRESHOLD >= layoutManager.getItemCount();
+                if (nearEnd && viewModel.getUiState().getValue().status() == Status.IDLE) {
+                    viewModel.loadNextPage();
+                }
+            }
+        });
+    }
+
+    private void setupMenu() {
+        addMenuProvider(new MenuProvider() {
+            @Override
+            public void onCreateMenu(@NonNull Menu menu, @NonNull MenuInflater inflater) {
+                inflater.inflate(R.menu.menu_activity_main, menu);
+
+                MenuItem searchItem = menu.findItem(R.id.action_search);
+                SearchView searchView = (SearchView) searchItem.getActionView();
+                searchView.setQueryHint(getString(R.string.hint));
+                if (!viewModel.getQuery().isEmpty()) {
+                    searchItem.expandActionView();
+                    searchView.setQuery(viewModel.getQuery(), false);
+                    searchView.clearFocus();
+                }
+                searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+                    @Override
+                    public boolean onQueryTextSubmit(String query) {
+                        viewModel.search(query);
+                        searchView.clearFocus();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onQueryTextChange(String newText) {
+                        return false;
+                    }
+                });
             }
 
             @Override
-            public boolean onQueryTextChange(String s) {
+            public boolean onMenuItemSelected(@NonNull MenuItem item) {
+                if (item.getItemId() == R.id.action_filter) {
+                    new EditFilterDialogFragment().show(getSupportFragmentManager(), "fragment_filters");
+                    return true;
+                }
                 return false;
             }
         });
-
-        MenuItem filterItem = menu.findItem(R.id.action_filter);
-        filterItem.setOnMenuItemClickListener(new MenuItem.OnMenuItemClickListener() {
-            @Override
-            public boolean onMenuItemClick(MenuItem item) {
-                showFilterDialog();
-                return true;
-            }
-        });
-
-        return true;
     }
 
-    public void setupViews() {
-        layoutManager = new StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL);
+    private void render(UiState state) {
+        Status status = state.status();
+        boolean empty = state.articles().isEmpty();
+        adapter.submitList(state.articles());
 
-        query = null;
-        filters = new Filters();
-        articles = new ArrayList<>();
-        adapter = new ArticleRecyclerAdapter(this, articles);
+        binding.progress.setVisibility(status == Status.LOADING ? View.VISIBLE : View.INVISIBLE);
 
-        rvResults = (RecyclerView) findViewById(R.id.rvResults);
-        rvResults.setAdapter(adapter);
-        rvResults.setLayoutManager(layoutManager);
+        // With nothing to show, explain why in place of the list; otherwise keep the list and
+        // report a failed "load more" in a snackbar.
+        boolean showMessage = empty && status != Status.LOADING && status != Status.IDLE;
+        binding.messageGroup.setVisibility(showMessage ? View.VISIBLE : View.GONE);
+        if (showMessage) {
+            binding.tvMessage.setText(status.isError() ? errorMessage(status) : R.string.no_results);
+            binding.btnRetry.setVisibility(isRetryable(status) ? View.VISIBLE : View.GONE);
+        }
 
-        scrollListener = new EndlessRecyclerViewScrollListener(layoutManager) {
-            @Override
-            public void onLoadMore(int page, int totalItemsCount, RecyclerView view) {
-                loadArticlesFromApi(page);
+        if (errorSnackbar != null) {
+            errorSnackbar.dismiss();
+            errorSnackbar = null;
+        }
+        if (status.isError() && !empty) {
+            errorSnackbar = Snackbar.make(binding.root, errorMessage(status), Snackbar.LENGTH_INDEFINITE);
+            if (isRetryable(status)) {
+                errorSnackbar.setAction(R.string.retry, v -> viewModel.loadNextPage());
             }
+            errorSnackbar.show();
+        }
+    }
+
+    private static boolean isRetryable(Status status) {
+        return status == Status.OFFLINE || status == Status.RATE_LIMITED || status == Status.FAILED;
+    }
+
+    @StringRes
+    private static int errorMessage(Status status) {
+        return switch (status) {
+            case OFFLINE -> R.string.error_offline;
+            case MISSING_API_KEY -> R.string.error_missing_api_key;
+            case INVALID_API_KEY -> R.string.error_invalid_api_key;
+            case RATE_LIMITED -> R.string.error_rate_limited;
+            default -> R.string.error_failed;
         };
-        // Adds the scroll listener to RecyclerView
-        rvResults.addOnScrollListener(scrollListener);
-        loadArticlesFromApi(0);
     }
 
-    private void showFilterDialog() {
-        FragmentManager fm = getSupportFragmentManager();
-        EditFilterDialogFragment editFilterDialogFragment = EditFilterDialogFragment.newInstance("Set Filters");
-        editFilterDialogFragment.show(fm, "fragment_filters");
-    }
+    /** Opens the article in a Chrome Custom Tab with share and email actions. */
+    private void openArticle(Article article) {
+        String url = article.getWebUrl();
+        if (url == null) {
+            return;
+        }
+        Intent emailIntent = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+                .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.email_subject))
+                .putExtra(Intent.EXTRA_TEXT, url);
+        PendingIntent emailPendingIntent = PendingIntent.getActivity(this, 0, emailIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-    public void onArticleSearch(SearchView searchView) {
-        // 1. First, clear the array of data
-        articles.clear();
-        // 2. Notify the adapter of the update
-        adapter.notifyDataSetChanged(); // or notifyItemRangeRemoved
-        // 3. Reset endless scroll listener when performing a new search
-        scrollListener.resetState();
-        query = searchView.getQuery().toString();
-        loadArticlesFromApi(0);
-    }
-
-    public void loadArticlesFromApi(int page) {
-        final String BASE_URL = "https://api.nytimes.com/";
-        final String apiKey = "wJAzKnqMIscOxTarlg382oNA3c8BgY69";
-        String beginDateQueryString = null;
-        String sort = null;
-        String newsDeskQuery = null;
-
-        OkHttpClient client = new OkHttpClient();
-        Retrofit retrofit = new Retrofit.Builder().baseUrl(BASE_URL)
-                .client(client)
+        CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder()
+                .setShareState(CustomTabsIntent.SHARE_STATE_ON)
+                .addMenuItem(getString(R.string.email), emailPendingIntent)
                 .build();
-        final NYTimesService apiService = retrofit.create(NYTimesService.class);
-
-        if (filters.getBeginDate() != null) {
-            beginDateQueryString = new StringBuilder().append(String.format(Locale.ENGLISH, "%04d", filters.getBeginDate().get(Calendar.YEAR)))
-                    .append(String.format(Locale.ENGLISH,"%02d", filters.getBeginDate().get(Calendar.MONTH)))
-                    .append(String.format(Locale.ENGLISH,"%02d", filters.getBeginDate().get(Calendar.DAY_OF_MONTH)))
-                    .toString();
+        try {
+            customTabsIntent.launchUrl(this, Uri.parse(url));
+        } catch (ActivityNotFoundException e) {
+            Snackbar.make(binding.root, R.string.no_browser, Snackbar.LENGTH_LONG).show();
         }
-
-        if (filters.getSortOrder() != null && !filters.getSortOrder().isEmpty()) {
-            sort = filters.getSortOrder().toLowerCase();
-        }
-
-        if (filters.getNewsDesk() != null && filters.getNewsDesk().size() > 0) {
-            newsDeskQuery = "news_desk:(";
-            Iterator it = filters.getNewsDesk().iterator();
-
-            while (it.hasNext()) {
-                newsDeskQuery = newsDeskQuery.concat("\"").concat(it.next().toString()).concat("\" ");
-            }
-
-            newsDeskQuery = newsDeskQuery.substring(0, newsDeskQuery.length() - 1).concat(")");
-        }
-
-        if (NetworkChecker.isNetworkAvailable(this) && NetworkChecker.isOnline()) {
-            Call<ResponseBody> call = apiService.searchArticles(apiKey, query, beginDateQueryString, sort, newsDeskQuery, page);
-            call.enqueue(new Callback<ResponseBody>() {
-                @Override
-                public void onResponse(@NonNull Call<ResponseBody> call, @NonNull Response<ResponseBody> response) {
-                    String articlesJSONString = null;
-                    try {
-                        String responseString = response.body().string();
-                        JSONObject json = new JSONObject(responseString);
-                        articlesJSONString = json.getJSONObject("response").getJSONArray("docs").toString();
-                        Type articleListType = new TypeToken<ArrayList<Article>>() {}.getType();
-                        ArrayList<Article> articlesResult = new Gson().fromJson(articlesJSONString, articleListType);
-                        articles.addAll(articlesResult);
-                    } catch (IOException ex) {
-                        ex.printStackTrace();
-                    } catch (JSONException ex) {
-                        ex.printStackTrace();
-                    } catch (NullPointerException ex) {
-                        ex.printStackTrace();
-                    }
-                    adapter.notifyDataSetChanged();
-                    Log.d("DEBUG", articles.toString());
-                }
-
-                @Override
-                public void onFailure(Call<ResponseBody> call, Throwable t) {
-                    Log.e("ERROR", call.toString());
-                }
-            });
-        }
-    }
-
-    public void setFilters(Filters newFilters) {
-        filters = newFilters;
-    }
-
-    public Filters getFilters() {
-        return filters;
     }
 }
